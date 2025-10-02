@@ -1,0 +1,560 @@
+// main.dart
+// Simple single-file Flutter e-commerce demo app
+// Drop this into a new Flutter project's lib/main.dart
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+void main() {
+  runApp(const MyApp());
+}
+
+// --- Models -------------------------------------------------
+class Product {
+  final String id;
+  final String title;
+  final String description;
+  final double price;
+  final String image; // network image URL or asset path
+
+  const Product({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.price,
+    required this.image,
+  });
+}
+
+class CartItem {
+  final Product product;
+  int quantity;
+
+  CartItem({required this.product, this.quantity = 1});
+}
+
+// --- Sample Data -------------------------------------------
+final List<Product> sampleProducts = [
+  const Product(
+    id: 'p1',
+    title: 'Classic White T-Shirt',
+    description: 'Comfortable cotton t-shirt, unisex.',
+    price: 12.99,
+    image:
+        'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=800&q=60',
+  ),
+  const Product(
+    id: 'p2',
+    title: 'Running Sneakers',
+    description: 'Lightweight running shoes for daily training.',
+    price: 59.99,
+    image:
+        'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=800&q=60',
+  ),
+  const Product(
+    id: 'p3',
+    title: 'Wireless Headphones',
+    description: 'Noise-cancelling over-ear headphones.',
+    price: 99.50,
+    image:
+        'https://images.unsplash.com/photo-1518444023648-1f279f4a1f9b?auto=format&fit=crop&w=800&q=60',
+  ),
+  const Product(
+    id: 'p4',
+    title: 'Ceramic Mug',
+    description: '350ml mug, dishwasher safe.',
+    price: 8.25,
+    image:
+        'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=800&q=60',
+  ),
+];
+
+// --- State Management --------------------------------------
+class CartModel extends ChangeNotifier {
+  final Map<String, CartItem> _items = {};
+
+  List<CartItem> get items => _items.values.toList();
+
+  int get totalItems => _items.values.fold(0, (s, i) => s + i.quantity);
+
+  double get totalPrice => _items.values.fold(
+      0.0, (s, i) => s + i.quantity * i.product.price);
+
+  void add(Product p) {
+    if (_items.containsKey(p.id)) {
+      _items[p.id]!.quantity += 1;
+    } else {
+      _items[p.id] = CartItem(product: p, quantity: 1);
+    }
+    notifyListeners();
+  }
+
+  void removeSingle(Product p) {
+    if (!_items.containsKey(p.id)) return;
+    final item = _items[p.id]!;
+    if (item.quantity > 1) {
+      item.quantity -= 1;
+    } else {
+      _items.remove(p.id);
+    }
+    notifyListeners();
+  }
+
+  void removeAll(Product p) {
+    if (_items.containsKey(p.id)) {
+      _items.remove(p.id);
+      notifyListeners();
+    }
+  }
+
+  void clear() {
+    _items.clear();
+    notifyListeners();
+  }
+}
+
+// --- App ---------------------------------------------------
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Simple E‑Commerce',
+      theme: ThemeData(
+        primarySwatch: Colors.blue,
+        useMaterial3: true,
+      ),
+      home: ChangeNotifierProvider(
+        create: (_) => CartModel(),
+        child: const HomePage(),
+      ),
+      routes: {
+        CartPage.routeName: (_) => const CartPage(),
+        CheckoutPage.routeName: (_) => const CheckoutPage(),
+      },
+    );
+  }
+}
+
+// --- Simple Provider Implementation (no external deps) -----
+class ChangeNotifierProvider<T extends ChangeNotifier> extends StatefulWidget {
+  final T Function(BuildContext) create;
+  final Widget child;
+
+  const ChangeNotifierProvider({required this.create, required this.child, super.key});
+
+  @override
+  State<ChangeNotifierProvider<T>> createState() => _ChangeNotifierProviderState<T>();
+}
+
+class _ChangeNotifierProviderState<T extends ChangeNotifier>
+    extends State<ChangeNotifierProvider<T>> {
+  late T model;
+
+  @override
+  void initState() {
+    super.initState();
+    model = widget.create(context);
+  }
+
+  @override
+  void dispose() {
+    model.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _InheritedNotifier<T>(model: model, child: widget.child);
+  }
+}
+
+class _InheritedNotifier<T extends ChangeNotifier> extends InheritedWidget {
+  final T model;
+
+  const _InheritedNotifier({required Widget child, required this.model, super.key})
+      : super(child: child);
+
+  @override
+  bool updateShouldNotify(_InheritedNotifier oldWidget) => oldWidget.model != model;
+}
+
+T providerOf<T extends ChangeNotifier>(BuildContext context) {
+  final inherited = context.dependOnInheritedWidgetOfExactType<_InheritedNotifier<T>>();
+  if (inherited == null) throw Exception('No provider found for $T');
+  return inherited.model;
+}
+
+// --- UI Pages ----------------------------------------------
+class HomePage extends StatelessWidget {
+  const HomePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = providerOf<CartModel>(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Shop — Demo'),
+        actions: [
+          IconButton(
+            icon: Stack(
+              alignment: Alignment.center,
+              children: [
+                const Icon(Icons.shopping_cart_outlined),
+                if (cart.totalItems > 0)
+                  Positioned(
+                    right: 0,
+                    top: 6,
+                    child: CircleAvatar(
+                      radius: 8,
+                      child: Text('${cart.totalItems}', style: const TextStyle(fontSize: 10)),
+                    ),
+                  ),
+              ],
+            ),
+            onPressed: () => Navigator.pushNamed(context, CartPage.routeName),
+          )
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(12.0),
+        child: GridView.builder(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            childAspectRatio: 0.7,
+          ),
+          itemCount: sampleProducts.length,
+          itemBuilder: (ctx, i) {
+            final p = sampleProducts[i];
+            return ProductCard(product: p);
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class ProductCard extends StatelessWidget {
+  final Product product;
+  const ProductCard({required this.product, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = providerOf<CartModel>(context);
+
+    return Card(
+      elevation: 3,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ProductDetail(product: product),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Hero(
+                tag: product.id,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                  child: Image.network(product.image, fit: BoxFit.cover, errorBuilder: (_,__,___)=>const Center(child: Icon(Icons.image_not_supported))),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(product.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  Text('\$${product.price.toStringAsFixed(2)}'),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      ElevatedButton(
+                        onPressed: () {
+                          cart.add(product);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Added "${product.title}" to cart')),
+                          );
+                        },
+                        child: const Text('Add'),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.info_outline),
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => ProductDetail(product: product)),
+                        ),
+                      )
+                    ],
+                  )
+                ],
+              ),
+            )
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ProductDetail extends StatelessWidget {
+  final Product product;
+  const ProductDetail({required this.product, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = providerOf<CartModel>(context);
+
+    return Scaffold(
+      appBar: AppBar(title: Text(product.title)),
+      body: Column(
+        children: [
+          Hero(
+            tag: product.id,
+            child: Image.network(product.image, height: 260, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_,__,___)=>const SizedBox(height:260,child:Center(child:Icon(Icons.image_not_supported)))),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(product.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Text('\$${product.price.toStringAsFixed(2)}', style: const TextStyle(fontSize: 18)),
+                const SizedBox(height: 12),
+                Text(product.description),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          cart.add(product);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Added "${product.title}" to cart')),
+                          );
+                        },
+                        icon: const Icon(Icons.add_shopping_cart),
+                        label: const Text('Add to cart'),
+                      ),
+                    )
+                  ],
+                )
+              ],
+            ),
+          )
+        ],
+      ),
+    );
+  }
+}
+
+class CartPage extends StatelessWidget {
+  static const routeName = '/cart';
+  const CartPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = providerOf<CartModel>(context);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Your Cart')),
+      body: Padding(
+        padding: const EdgeInsets.all(12.0),
+        child: Column(
+          children: [
+            Expanded(
+              child: cart.items.isEmpty
+                  ? const Center(child: Text('Cart is empty'))
+                  : ListView.builder(
+                      itemCount: cart.items.length,
+                      itemBuilder: (ctx, i) {
+                        final item = cart.items[i];
+                        return ListTile(
+                          leading: SizedBox(width: 56, child: Image.network(item.product.image, fit: BoxFit.cover, errorBuilder: (_,__,___)=>const Icon(Icons.image_not_supported))),
+                          title: Text(item.product.title),
+                          subtitle: Text('Qty: ${item.quantity}  —  \$${(item.product.price * item.quantity).toStringAsFixed(2)}'),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(onPressed: () => cart.removeSingle(item.product), icon: const Icon(Icons.remove)),
+                              IconButton(onPressed: () => cart.add(item.product), icon: const Icon(Icons.add)),
+                              IconButton(onPressed: () => cart.removeAll(item.product), icon: const Icon(Icons.delete, color: Colors.red)),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12.0),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Total', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                        Text('\$${cart.totalPrice.toStringAsFixed(2)}', style: const TextStyle(fontSize: 18)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: cart.items.isEmpty
+                                ? null
+                                : () => Navigator.pushNamed(context, CheckoutPage.routeName),
+                            child: const Text('Proceed to Checkout'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: cart.clear,
+                          style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                          child: const Text('Clear'),
+                        )
+                      ],
+                    )
+                  ],
+                ),
+              ),
+            )
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class CheckoutPage extends StatefulWidget {
+  static const routeName = '/checkout';
+  const CheckoutPage({super.key});
+
+  @override
+  State<CheckoutPage> createState() => _CheckoutPageState();
+}
+
+class _CheckoutPageState extends State<CheckoutPage> {
+  final _formKey = GlobalKey<FormState>();
+  String name = '';
+  String address = '';
+  String city = '';
+  String phone = '';
+
+  bool _submitting = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = providerOf<CartModel>(context);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Checkout')),
+      body: Padding(
+        padding: const EdgeInsets.all(12.0),
+        child: Column(
+          children: [
+            Expanded(
+              child: Form(
+                key: _formKey,
+                child: ListView(
+                  children: [
+                    TextFormField(
+                      decoration: const InputDecoration(labelText: 'Full name'),
+                      validator: (v) => v == null || v.isEmpty ? 'Enter name' : null,
+                      onSaved: (v) => name = v ?? '',
+                    ),
+                    TextFormField(
+                      decoration: const InputDecoration(labelText: 'Address'),
+                      validator: (v) => v == null || v.isEmpty ? 'Enter address' : null,
+                      onSaved: (v) => address = v ?? '',
+                    ),
+                    TextFormField(
+                      decoration: const InputDecoration(labelText: 'City'),
+                      validator: (v) => v == null || v.isEmpty ? 'Enter city' : null,
+                      onSaved: (v) => city = v ?? '',
+                    ),
+                    TextFormField(
+                      decoration: const InputDecoration(labelText: 'Phone'),
+                      keyboardType: TextInputType.phone,
+                      validator: (v) => v == null || v.isEmpty ? 'Enter phone' : null,
+                      onSaved: (v) => phone = v ?? '',
+                    ),
+                    const SizedBox(height: 20),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Order Summary', style: TextStyle(fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 8),
+                            Text('Items: ${cart.totalItems}'),
+                            Text('Total: \$${cart.totalPrice.toStringAsFixed(2)}'),
+                          ],
+                        ),
+                      ),
+                    )
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _submitting
+                    ? null
+                    : () async {
+                        if (!_formKey.currentState!.validate()) return;
+                        _formKey.currentState!.save();
+                        setState(() => _submitting = true);
+
+                        // Simulate order processing
+                        await Future.delayed(const Duration(seconds: 2));
+
+                        // In real app: send order to backend, process payment, etc.
+                        cart.clear();
+
+                        setState(() => _submitting = false);
+                        if (!mounted) return;
+
+                        showDialog(
+                          context: context,
+                          builder: (_) => AlertDialog(
+                            title: const Text('Order placed'),
+                            content: Text('Thanks $name! Your order has been received.'),
+                            actions: [
+                              TextButton(
+                                  onPressed: () {
+                                    Navigator.of(context).popUntil((route) => route.isFirst);
+                                  },
+                                  child: const Text('OK'))
+                            ],
+                          ),
+                        );
+                      },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12.0),
+                  child: _submitting ? const CircularProgressIndicator() : const Text('Place order'),
+                ),
+              ),
+            )
+          ],
+        ),
+      ),
+    );
+  }
+}
